@@ -41,7 +41,23 @@ class X11FlutterPlugin: FlutterPlugin, MethodCallHandler, ActivityAware {
                     setenv("TERMUX_X11_OVERRIDE_PACKAGE", activity!!.packageName, true)
                     
                     // 启动X服务器，使用传入的参数
-                    com.termux.x11.CmdEntryPoint.main(xserverArgs.toTypedArray())
+                    // NOTE: CmdEntryPoint.main() is a blocking X server event loop that
+                    // never returns while the server is alive. Calling it directly here
+                    // blocks the UI/main thread (MethodChannel callbacks run on the
+                    // platform thread), which triggers an ANR / watchdog kill and makes
+                    // the app crash or exit right after launch. Run it on a background
+                    // thread instead and return success immediately.
+                    Thread {
+                        try {
+                            com.termux.x11.CmdEntryPoint.main(xserverArgs.toTypedArray())
+                        } catch (e: Exception) {
+                            android.util.Log.e("X11FlutterPlugin", "X server thread crashed: ${e.message}", e)
+                        }
+                    }.apply {
+                        name = "termux-x11-cmd-entry"
+                        isDaemon = true
+                        start()
+                    }
                     result.success(0)
                 } catch (e: Exception) {
                     result.error("LAUNCH_XSERVER_FAILED", "Failed to launch X server: ${e.message}", e.stackTraceToString())
